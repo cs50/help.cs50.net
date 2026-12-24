@@ -7,4 +7,4 @@ RUN patch "$(python3 -c 'from importlib.util import find_spec; print(find_spec("
     python3 -c 'import help50.internal'
 
 # Run migrations once before the Passenger workers start.
-CMD ["bash", "-c", "HELPERS_PATH=$(python3 docker-cmd.py) && export HELPERS_PATH && flask --app app db upgrade && exec passenger start"]
+CMD ["bash", "-c", "HELPERS_PATH=$(python3 docker-cmd.py) && export HELPERS_PATH && runuser -u www-data -- flask --app app db upgrade && exec passenger start"]
