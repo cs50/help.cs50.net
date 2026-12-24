@@ -2,27 +2,26 @@ from builtins import range
 from flask import abort, Flask, render_template, redirect, request, session, url_for
 from flask_migrate import Migrate
 from flask_session import Session
-from flask_sqlalchemy import SQLAlchemy
-from tempfile import mkdtemp
 
-import flask_migrate
-import manage
-import math
 import model
 import os
 import re
 import requests
 import sentry_sdk
-import urllib.parse
+from sqlalchemy import URL
 
 # application
 app = Flask(__name__)
-app.config["SQLALCHEMY_DATABASE_URI"] = "mysql://{}:{}@{}/{}".format(
-    urllib.parse.quote_plus(os.environ["MYSQL_USERNAME"]),
-    urllib.parse.quote_plus(os.environ["MYSQL_PASSWORD"]),
-    urllib.parse.quote_plus(os.environ["MYSQL_HOST"]),
-    urllib.parse.quote_plus(os.environ["MYSQL_DATABASE"]))
-app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = True
+app.config["SQLALCHEMY_DATABASE_URI"] = URL.create(
+    "mysql",
+    username=os.environ["MYSQL_USERNAME"],
+    password=os.environ["MYSQL_PASSWORD"],
+    host=os.environ["MYSQL_HOST"],
+    database=os.environ["MYSQL_DATABASE"],
+    query={"charset": "utf8"},
+).render_as_string(hide_password=False)
+model.db.init_app(app)
+Migrate(app, model.db)
 
 # monitoring
 sentry_sdk.init()
@@ -37,13 +36,6 @@ app.jinja_env.lstrip_blocks = True
 app.config["SESSION_PERMANENT"] = False
 app.config["SESSION_TYPE"] = "filesystem"
 Session(app)
-
-# perform any migrations
-@app.before_first_request
-def configure():
-    db = SQLAlchemy(app)
-    migrate = Migrate(app, db)
-    flask_migrate.upgrade()
 
 # /
 @app.route("/", methods=["GET", "POST"])
@@ -107,9 +99,11 @@ def review():
 
         # user submitted form on review page
         else:
+            if not session.get("authenticated"):
+                abort(403)
             for input_id in request.form:
                 model.mark_reviewed(input_id)
-            return render_template("review.html", inputs=model.unreviewed_matchless())
+            return show_review(1)
 
     # GET
     else:
@@ -122,10 +116,8 @@ def review():
 def show_review(page):
     page = int(page)
     page_size = 25
-    all_inputs = model.unreviewed_matchless()
-    inputs = all_inputs.paginate(page, page_size, False).items
-    num_pages = math.ceil(all_inputs.count() / page_size)
-    return render_template("review.html", inputs=inputs, page=page, num_pages=num_pages)
+    inputs = model.unreviewed_matchless().paginate(page=page, per_page=page_size, error_out=False)
+    return render_template("review.html", inputs=inputs.items, page=page, num_pages=inputs.pages)
 
 @app.route("/logout")
 def logout():
